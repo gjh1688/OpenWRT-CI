@@ -319,9 +319,12 @@ jobs:
 
             ### 无线设置
             - 2.4GHz / 5GHz 双频合一，统一 SSID：`${{env.WRT_SSID}}`
-            - 开放网络，无密码
-            - 启用 802.11k / 802.11v 与 BSS Transition，配合 2.4G / 5G 发射功率差，
-              引导终端自动优选 5GHz，距离变远时回落 2.4GHz
+            - 加密方式：WPA2-PSK（AES/CCMP），Wi-Fi 密码：`${{env.WRT_WORD}}`
+            - 两频段 SSID / 加密 / 密码完全一致，手机与电脑按同一网络自动优选频段
+            - 启用 802.11k（RRM）、802.11v（BSS Transition）、MBO 与 802.11r（FT-PSK），
+              缩短跨频段重关联时间并辅助终端做频段引导
+            - 2.4GHz：20MHz / 17dBm；5GHz：最高 80MHz / 20dBm；信道自动。
+              近处优先连接速率更高的 5GHz，距离变远或遮挡后自动回落覆盖更稳的 2.4GHz
 
             ### 登录信息
             - 管理地址：${{env.WRT_IP}}
