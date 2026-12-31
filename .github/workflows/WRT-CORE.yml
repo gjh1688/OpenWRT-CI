@@ -20,7 +20,8 @@ on:
         required: true
         type: string
       WRT_WORD:
-        required: true
+        required: false
+        default: ''
         type: string
       WRT_IP:
         required: true
@@ -265,7 +266,33 @@ jobs:
             echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
             echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
 
+            # 同步收集编译产出的 kmods 包，与固件同批发布
+            KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f -name 'kmod-*.ipk' 2>/dev/null | wc -l)
+            find ./bin/targets/ ./bin/packages/ -type f -name 'kmod-*.ipk' -exec cp -f {} ./upload/ \;
+            echo "Collected $KMOD_COUNT kmods packages"
+
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
+
+            # 仅保留指定设备的固件产物
+            case "$WRT_CONFIG" in
+              MEDIATEK-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *cmcc_rax3000me-nand*|*cmcc_rax3000me-squashfs-sysupgrade*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              IPQ807X-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *redmi_ax6-stock-squashfs*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              *) echo "::error::Unsupported WRT_CONFIG: $WRT_CONFIG"; exit 1 ;;
+            esac
 
             for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
               EXT=$(basename $FILE | cut -d '.' -f 2-)
@@ -276,6 +303,7 @@ jobs:
 
             find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
 
+            echo "Upload files: $(cd ./upload && ls -1 | wc -l)"
             make clean -j$(nproc)
           fi
 
@@ -284,27 +312,29 @@ jobs:
           GH_REPO: ${{github.repository}}
           RELEASE_TAG: ${{env.WRT_CONFIG}}-${{env.WRT_INFO}}-${{env.WRT_BRANCH}}-${{env.WRT_DATE}}
           RELEASE_BODY: |
-            这是个平台固件包，内含多个设备！
-            请注意选择你需要的设备固件！
-            不要问，刷就完事了！
+            ## 精简版 OpenWrt 固件（手动构建）
 
-            全系带开源硬件加速，别问了！
+            仅保留基础系统、硬件加速、Fullcone NAT、UPnP 与 natmapt 等必要组件，
+            不含代理、下载、文件共享等额外插件。随固件同步发布配套 `kmod-*.ipk` 内核模块包。
 
-            源码：${{env.WRT_REPO}}
-            分支：${{env.WRT_BRANCH}}
-            提交：${{env.WRT_HASH}}
+            ### 无线设置
+            - 2.4GHz / 5GHz 双频合一，统一 SSID：`${{env.WRT_SSID}}`
+            - 开放网络，无密码
+            - 启用 802.11k / 802.11v 与 BSS Transition，配合 2.4G / 5G 发射功率差，
+              引导终端自动优选 5GHz，距离变远时回落 2.4GHz
 
-            配置：${{env.WRT_CONFIG}}
-            平台：${{env.WRT_TARGET}}
+            ### 登录信息
+            - 管理地址：${{env.WRT_IP}}
+            - 登录密码：无（首次登录时自行设置）
 
-            登录地址：${{env.WRT_IP}}
-            登录密码：${{env.WRT_PW}}
-
-            WIFI名称：${{env.WRT_SSID}}
-            WIFI密码：${{env.WRT_WORD}}
-
-            内核版本：${{env.WRT_KVER}}
-            插件列表：${{env.WRT_LIST}}
+            ### 构建信息
+            - 源码：${{env.WRT_REPO}}
+            - 分支：${{env.WRT_BRANCH}}
+            - 提交：${{env.WRT_HASH}}
+            - 配置：${{env.WRT_CONFIG}}
+            - 平台：${{env.WRT_TARGET}}
+            - 内核版本：${{env.WRT_KVER}}
+            - 插件列表：${{env.WRT_LIST}}
         run: |
           set -euo pipefail
           cd ./wrt/upload
