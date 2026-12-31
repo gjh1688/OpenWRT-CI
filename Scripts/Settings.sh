@@ -42,6 +42,8 @@ sub("\t\t\t\tradio: radio_id == null ? null : '' + radio_id,",
 # 两频段保持完全一致的 SSID、加密与密码，使客户端把它们视为同一网络的两个频段；
 # 802.11k(RRM) 提供邻频信息，802.11v(BSS Transition)+MBO 辅助跨频段引导，
 # 802.11r(FT, psk 本地生成密钥) 缩短跨频段重关联时间。
+# MBO 与 RSN 同用时 hostapd 要求开启 802.11w；这里用 '1'(PMF 可选)，
+# 兼容不支持 PMF 的旧设备，同时满足 MBO 启动条件。
 sub(
     "\t\t\t\tssid: defaults?.ssid || (ap_defaults ? default_ssid(band_name, rband.default_channel ?? band.default_channel) : 'OWRT'),\n"
     "\t\t\t\tencryption: defaults?.encryption || (sae ? 'sae+ccmp' : 'psk2+ccmp'),\n"
@@ -49,7 +51,7 @@ sub(
     "\t\t\t\tkey: defaults?.key || (ap_defaults && preset ? preset.key : '12345678'), disabled: needs_country ? '1' : '0'",
     "\t\t\t\tssid: defaults?.ssid || (ap_defaults && preset ? preset.ssid : 'OWRT'),\n"
     "\t\t\t\tencryption: defaults?.encryption || (sae ? 'sae+ccmp' : 'psk2+ccmp'),\n"
-    "\t\t\t\tieee80211w: sae ? '2' : null,\n"
+    "\t\t\t\tieee80211w: sae ? '2' : (ap_defaults ? '1' : null),\n"
     "\t\t\t\tieee80211k: ap_defaults ? '1' : null,\n"
     "\t\t\t\tbss_transition: ap_defaults ? '1' : null,\n"
     "\t\t\t\tmbo: ap_defaults ? '1' : null,\n"
