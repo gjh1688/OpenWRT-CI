@@ -20,7 +20,8 @@ on:
         required: true
         type: string
       WRT_WORD:
-        required: true
+        required: false
+        default: ''
         type: string
       WRT_IP:
         required: true
@@ -265,7 +266,43 @@ jobs:
             echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
             echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
 
+            # 同步收集编译产出的 kmods 包，打包为单个 zip 压缩包随固件发布
+            KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) 2>/dev/null | wc -l)
+            if (( KMOD_COUNT )); then
+              KMOD_DIR=$(mktemp -d)
+              find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) -exec cp -f {} "$KMOD_DIR"/ \;
+              zip -q -j "./upload/kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip" "$KMOD_DIR"/*
+              rm -rf "$KMOD_DIR"
+            fi
+            echo "Collected $KMOD_COUNT kmods packages -> kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip"
+
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
+
+            # 仅保留指定设备的固件产物
+            case "$WRT_CONFIG" in
+              MEDIATEK-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *cmcc_rax3000me-nand*|*cmcc_rax3000me-squashfs-sysupgrade*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              IPQ807X-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *redmi_ax6-stock-squashfs*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              *) echo "::error::Unsupported WRT_CONFIG: $WRT_CONFIG"; exit 1 ;;
+            esac
+
+            if ! find ./bin/targets/ -type f -print -quit | grep -q .; then
+              echo "::error::目标设备过滤后无固件产物，请检查 Config/$WRT_CONFIG.txt 中的设备选择"
+              exit 1
+            fi
 
             for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
               EXT=$(basename $FILE | cut -d '.' -f 2-)
@@ -276,6 +313,7 @@ jobs:
 
             find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
 
+            echo "Upload files: $(cd ./upload && ls -1 | wc -l)"
             make clean -j$(nproc)
           fi
 
@@ -284,27 +322,34 @@ jobs:
           GH_REPO: ${{github.repository}}
           RELEASE_TAG: ${{env.WRT_CONFIG}}-${{env.WRT_INFO}}-${{env.WRT_BRANCH}}-${{env.WRT_DATE}}
           RELEASE_BODY: |
-            这是个平台固件包，内含多个设备！
-            请注意选择你需要的设备固件！
-            不要问，刷就完事了！
+            ## 精简版 OpenWrt 固件（手动构建）
 
-            全系带开源硬件加速，别问了！
+            仅保留基础系统、硬件加速、Fullcone NAT、UPnP 与 natmapt 等必要组件，
+            不含代理、下载、文件共享等额外插件。内核模块（USB 网卡/存储、Btrfs、ksmbd、
+            NVMe、TUN、WireGuard 等）统一打包为 `kmods-*.zip` 压缩包随固件同批发布，
+            解压后为 `kmod-*.apk`，可在路由器"系统 → 软件包"页手动安装。
 
-            源码：${{env.WRT_REPO}}
-            分支：${{env.WRT_BRANCH}}
-            提交：${{env.WRT_HASH}}
+            ### 无线设置
+            - 2.4GHz / 5GHz 双频合一，统一 SSID：`${{env.WRT_SSID}}`
+            - 加密方式：WPA2-PSK（AES/CCMP），Wi-Fi 密码：`${{env.WRT_WORD}}`
+            - 两频段 SSID / 加密 / 密码完全一致，手机与电脑按同一网络自动优选频段
+            - 启用 802.11k（RRM）、802.11v（BSS Transition）、MBO 与 802.11r（FT-PSK），
+              缩短跨频段重关联时间并辅助终端做频段引导
+            - 2.4GHz：20MHz / 17dBm；5GHz：最高 80MHz / 20dBm；信道自动。
+              近处优先连接速率更高的 5GHz，距离变远或遮挡后自动回落覆盖更稳的 2.4GHz
 
-            配置：${{env.WRT_CONFIG}}
-            平台：${{env.WRT_TARGET}}
+            ### 登录信息
+            - 管理地址：${{env.WRT_IP}}
+            - 登录密码：无（首次登录时自行设置）
 
-            登录地址：${{env.WRT_IP}}
-            登录密码：${{env.WRT_PW}}
-
-            WIFI名称：${{env.WRT_SSID}}
-            WIFI密码：${{env.WRT_WORD}}
-
-            内核版本：${{env.WRT_KVER}}
-            插件列表：${{env.WRT_LIST}}
+            ### 构建信息
+            - 源码：${{env.WRT_REPO}}
+            - 分支：${{env.WRT_BRANCH}}
+            - 提交：${{env.WRT_HASH}}
+            - 配置：${{env.WRT_CONFIG}}
+            - 平台：${{env.WRT_TARGET}}
+            - 内核版本：${{env.WRT_KVER}}
+            - 插件列表：${{env.WRT_LIST}}
         run: |
           set -euo pipefail
           cd ./wrt/upload
@@ -316,10 +361,10 @@ jobs:
 
           releases="repos/$GITHUB_REPOSITORY/releases"
           id=
-          max_attempts=4
+          max_attempts=8
           # 上传可能已完成但响应丢失，最后一轮只核对附件，不再上传。
           for (( attempt=0; attempt<=max_attempts; attempt++ )); do
-            if (( attempt )); then sleep "$((1 << attempt))"; fi
+            if (( attempt )); then sleep "$((5 * attempt))"; fi
             if [[ -z "$id" ]]; then
               match=$(gh api --paginate "$releases?per_page=100" |
                 jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag) | .id') || continue
@@ -335,8 +380,16 @@ jobs:
             info=$(gh api "$releases/$id" --jq '[.tag_name, .draft] | @tsv') || continue
             IFS=$'\t' read -r tag draft <<< "$info"
             [[ "$tag" == "$RELEASE_TAG" ]] || exit 1
-            assets=$(gh api --paginate "$releases/$id/assets?per_page=100" \
-              --jq '.[] | [.name, .state, .digest] | @tsv') || continue
+            # 显式逐页获取，避免 --paginate 与 --jq 拼接时丢行导致反复重传
+            assets=""
+            fetch_ok=true
+            for (( page=1; ; page++ )); do
+              batch=$(gh api "$releases/$id/assets?per_page=100&page=$page" \
+                --jq '.[] | [.name, .state, .digest] | @tsv') || { fetch_ok=false; break; }
+              [[ -n "$batch" ]] || break
+              assets+="$batch"$'\n'
+            done
+            [[ "$fetch_ok" == true ]] || continue
             declare -A remote=()
             while IFS=$'\t' read -r name state digest; do
               [[ -n "$name" ]] && remote["$name"]="$state:$digest"
@@ -345,6 +398,31 @@ jobs:
             for file in "${!expected[@]}"; do
               [[ ${remote[$file]:-} == "uploaded:${expected[$file]}" ]] && continue
               if [[ -v "remote[$file]" ]]; then replace+=("$file"); else missing+=("$file"); fi
+            done
+            # GitHub 侧资产列表可能延迟可见：核对失败时先重取几次，避免误判缺文件反复重传
+            polls=1
+            (( attempt > 0 )) && polls=4
+            for (( poll=0; poll<polls; poll++ )); do
+              (( ${#missing[@]} + ${#replace[@]} == 0 )) && break
+              (( poll < polls-1 )) && sleep 20
+              assets=""
+              fetch_ok=true
+              for (( page=1; ; page++ )); do
+                batch=$(gh api "$releases/$id/assets?per_page=100&page=$page" \
+                  --jq '.[] | [.name, .state, .digest] | @tsv') || { fetch_ok=false; break; }
+                [[ -n "$batch" ]] || break
+                assets+="$batch"$'\n'
+              done
+              [[ "$fetch_ok" == true ]] || continue
+              declare -A remote=()
+              while IFS=$'\t' read -r name state digest; do
+                [[ -n "$name" ]] && remote["$name"]="$state:$digest"
+              done <<< "$assets"
+              missing=() replace=()
+              for file in "${!expected[@]}"; do
+                [[ ${remote[$file]:-} == "uploaded:${expected[$file]}" ]] && continue
+                if [[ -v "remote[$file]" ]]; then replace+=("$file"); else missing+=("$file"); fi
+              done
             done
 
             if (( ${#missing[@]} + ${#replace[@]} == 0 )); then
@@ -355,8 +433,17 @@ jobs:
             fi
             [[ "$draft" == true && "$attempt" -lt "$max_attempts" ]] || break
             echo "第 $((attempt + 1)) 轮，待上传 ${#missing[@]} 个文件，待替换 ${#replace[@]} 个文件"
-            if (( ${#missing[@]} )); then gh release upload "$RELEASE_TAG" "${missing[@]}" || continue; fi
-            if (( ${#replace[@]} )); then gh release upload "$RELEASE_TAG" --clobber "${replace[@]}" || continue; fi
+            # 分批并使用 --clobber，避免大量文件上传超时后重试撞到同名资产
+            if (( ${#missing[@]} )); then
+              for (( i=0; i<${#missing[@]}; i+=25 )); do
+                gh release upload "$RELEASE_TAG" --clobber "${missing[@]:i:25}" || continue 2
+              done
+            fi
+            if (( ${#replace[@]} )); then
+              for (( i=0; i<${#replace[@]}; i+=25 )); do
+                gh release upload "$RELEASE_TAG" --clobber "${replace[@]:i:25}" || continue 2
+              done
+            fi
           done
           echo "::error::发布失败 $RELEASE_TAG"
           exit 1
