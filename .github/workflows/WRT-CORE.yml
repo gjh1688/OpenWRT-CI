@@ -373,8 +373,16 @@ jobs:
             info=$(gh api "$releases/$id" --jq '[.tag_name, .draft] | @tsv') || continue
             IFS=$'\t' read -r tag draft <<< "$info"
             [[ "$tag" == "$RELEASE_TAG" ]] || exit 1
-            assets=$(gh api --paginate "$releases/$id/assets?per_page=100" \
-              --jq '.[] | [.name, .state, .digest] | @tsv') || continue
+            # 显式逐页获取，避免 --paginate 与 --jq 拼接时丢行导致反复重传
+            assets=""
+            fetch_ok=true
+            for (( page=1; ; page++ )); do
+              batch=$(gh api "$releases/$id/assets?per_page=100&page=$page" \
+                --jq '.[] | [.name, .state, .digest] | @tsv') || { fetch_ok=false; break; }
+              [[ -n "$batch" ]] || break
+              assets+="$batch"$'\n'
+            done
+            [[ "$fetch_ok" == true ]] || continue
             declare -A remote=()
             while IFS=$'\t' read -r name state digest; do
               [[ -n "$name" ]] && remote["$name"]="$state:$digest"
