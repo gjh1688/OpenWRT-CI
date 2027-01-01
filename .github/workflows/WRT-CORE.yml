@@ -266,10 +266,15 @@ jobs:
             echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
             echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
 
-            # 同步收集编译产出的 kmods 包，与固件同批发布
+            # 同步收集编译产出的 kmods 包，打包为单个 zip 压缩包随固件发布
             KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) 2>/dev/null | wc -l)
-            find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) -exec cp -f {} ./upload/ \;
-            echo "Collected $KMOD_COUNT kmods packages"
+            if (( KMOD_COUNT )); then
+              KMOD_DIR=$(mktemp -d)
+              find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) -exec cp -f {} "$KMOD_DIR"/ \;
+              zip -q -j "./upload/kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip" "$KMOD_DIR"/*
+              rm -rf "$KMOD_DIR"
+            fi
+            echo "Collected $KMOD_COUNT kmods packages -> kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip"
 
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
 
@@ -320,7 +325,9 @@ jobs:
             ## 精简版 OpenWrt 固件（手动构建）
 
             仅保留基础系统、硬件加速、Fullcone NAT、UPnP 与 natmapt 等必要组件，
-            不含代理、下载、文件共享等额外插件。随固件同步发布配套 `kmod-*.apk` 内核模块包。
+            不含代理、下载、文件共享等额外插件。内核模块（USB 网卡/存储、Btrfs、ksmbd、
+            NVMe、TUN、WireGuard 等）统一打包为 `kmods-*.zip` 压缩包随固件同批发布，
+            解压后为 `kmod-*.apk`，可在路由器"系统 → 软件包"页手动安装。
 
             ### 无线设置
             - 2.4GHz / 5GHz 双频合一，统一 SSID：`${{env.WRT_SSID}}`
@@ -391,6 +398,31 @@ jobs:
             for file in "${!expected[@]}"; do
               [[ ${remote[$file]:-} == "uploaded:${expected[$file]}" ]] && continue
               if [[ -v "remote[$file]" ]]; then replace+=("$file"); else missing+=("$file"); fi
+            done
+            # GitHub 侧资产列表可能延迟可见：核对失败时先重取几次，避免误判缺文件反复重传
+            polls=1
+            (( attempt > 0 )) && polls=4
+            for (( poll=0; poll<polls; poll++ )); do
+              (( ${#missing[@]} + ${#replace[@]} == 0 )) && break
+              (( poll < polls-1 )) && sleep 20
+              assets=""
+              fetch_ok=true
+              for (( page=1; ; page++ )); do
+                batch=$(gh api "$releases/$id/assets?per_page=100&page=$page" \
+                  --jq '.[] | [.name, .state, .digest] | @tsv') || { fetch_ok=false; break; }
+                [[ -n "$batch" ]] || break
+                assets+="$batch"$'\n'
+              done
+              [[ "$fetch_ok" == true ]] || continue
+              declare -A remote=()
+              while IFS=$'\t' read -r name state digest; do
+                [[ -n "$name" ]] && remote["$name"]="$state:$digest"
+              done <<< "$assets"
+              missing=() replace=()
+              for file in "${!expected[@]}"; do
+                [[ ${remote[$file]:-} == "uploaded:${expected[$file]}" ]] && continue
+                if [[ -v "remote[$file]" ]]; then replace+=("$file"); else missing+=("$file"); fi
+              done
             done
 
             if (( ${#missing[@]} + ${#replace[@]} == 0 )); then
