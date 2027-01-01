@@ -354,10 +354,10 @@ jobs:
 
           releases="repos/$GITHUB_REPOSITORY/releases"
           id=
-          max_attempts=4
+          max_attempts=8
           # 上传可能已完成但响应丢失，最后一轮只核对附件，不再上传。
           for (( attempt=0; attempt<=max_attempts; attempt++ )); do
-            if (( attempt )); then sleep "$((1 << attempt))"; fi
+            if (( attempt )); then sleep "$((5 * attempt))"; fi
             if [[ -z "$id" ]]; then
               match=$(gh api --paginate "$releases?per_page=100" |
                 jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag) | .id') || continue
@@ -393,8 +393,17 @@ jobs:
             fi
             [[ "$draft" == true && "$attempt" -lt "$max_attempts" ]] || break
             echo "第 $((attempt + 1)) 轮，待上传 ${#missing[@]} 个文件，待替换 ${#replace[@]} 个文件"
-            if (( ${#missing[@]} )); then gh release upload "$RELEASE_TAG" "${missing[@]}" || continue; fi
-            if (( ${#replace[@]} )); then gh release upload "$RELEASE_TAG" --clobber "${replace[@]}" || continue; fi
+            # 分批并使用 --clobber，避免大量文件上传超时后重试撞到同名资产
+            if (( ${#missing[@]} )); then
+              for (( i=0; i<${#missing[@]}; i+=25 )); do
+                gh release upload "$RELEASE_TAG" --clobber "${missing[@]:i:25}" || continue 2
+              done
+            fi
+            if (( ${#replace[@]} )); then
+              for (( i=0; i<${#replace[@]}; i+=25 )); do
+                gh release upload "$RELEASE_TAG" --clobber "${replace[@]:i:25}" || continue 2
+              done
+            fi
           done
           echo "::error::发布失败 $RELEASE_TAG"
           exit 1
