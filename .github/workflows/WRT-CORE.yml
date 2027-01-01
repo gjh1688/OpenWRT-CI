@@ -294,6 +294,11 @@ jobs:
               *) echo "::error::Unsupported WRT_CONFIG: $WRT_CONFIG"; exit 1 ;;
             esac
 
+            if ! find ./bin/targets/ -type f -print -quit | grep -q .; then
+              echo "::error::目标设备过滤后无固件产物，请检查 Config/$WRT_CONFIG.txt 中的设备选择"
+              exit 1
+            fi
+
             for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
               EXT=$(basename $FILE | cut -d '.' -f 2-)
               NAME=$(basename $FILE | cut -d '.' -f 1 | grep -io "\($WRT_TARGET\).*")
