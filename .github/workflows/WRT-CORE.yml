@@ -267,8 +267,8 @@ jobs:
             echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
 
             # 同步收集编译产出的 kmods 包，与固件同批发布
-            KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f -name 'kmod-*.ipk' 2>/dev/null | wc -l)
-            find ./bin/targets/ ./bin/packages/ -type f -name 'kmod-*.ipk' -exec cp -f {} ./upload/ \;
+            KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) 2>/dev/null | wc -l)
+            find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) -exec cp -f {} ./upload/ \;
             echo "Collected $KMOD_COUNT kmods packages"
 
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
@@ -320,7 +320,7 @@ jobs:
             ## 精简版 OpenWrt 固件（手动构建）
 
             仅保留基础系统、硬件加速、Fullcone NAT、UPnP 与 natmapt 等必要组件，
-            不含代理、下载、文件共享等额外插件。随固件同步发布配套 `kmod-*.ipk` 内核模块包。
+            不含代理、下载、文件共享等额外插件。随固件同步发布配套 `kmod-*.apk` 内核模块包。
 
             ### 无线设置
             - 2.4GHz / 5GHz 双频合一，统一 SSID：`${{env.WRT_SSID}}`

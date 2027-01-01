@@ -20,7 +20,7 @@
 - 基础系统：LuCI（中文）、防火墙、软件包管理、Router Tool、ip-full
 - 硬件加速与 NAT：nftables 硬件流卸载（`kmod-nft-offload`）、Fullcone NAT（`fullconenat-sonic`）、MediaTek 加密加速（`kmod-cryptodev` / `kmod-tls`）
 - 功能插件：`natmapt`（含 LuCI）、UPnP、Vantage 主题
-- 配套 kmods 包：例如 USB 网卡、USB 存储、Btrfs/ksmbd、NVMe、bonding、TUN、WireGuard 等编译为独立 `kmod-*.ipk`，**不进入固件**，与固件同批发到 Release，需要时手动安装
+- 配套 kmods 包：例如 USB 网卡、USB 存储、Btrfs/ksmbd、NVMe、bonding、TUN、WireGuard 等编译为独立 `kmod-*.apk`，**不进入固件**，与固件同批发到 Release，需要时手动安装
 
 **已移除：** 代理/科学上网类（OpenClash、PassWall、Nikki、momo、homeproxy、mosdns）、下载与文件共享（qBittorrent、Samba、WebDAV/CHFS、OpenList）、DDNS、测速与网络向导、定时重启、WOL、磁盘管理以及其他全部第三方插件与主题。
 
