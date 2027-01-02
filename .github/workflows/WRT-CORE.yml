@@ -291,7 +291,43 @@ jobs:
             echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
             echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
 
+            # 同步收集编译产出的 kmods 包，打包为单个 zip 压缩包随固件发布
+            KMOD_COUNT=$(find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) 2>/dev/null | wc -l)
+            if (( KMOD_COUNT )); then
+              KMOD_DIR=$(mktemp -d)
+              find ./bin/targets/ ./bin/packages/ -type f \( -name 'kmod-*.apk' -o -name 'kmod-*.ipk' \) -exec cp -f {} "$KMOD_DIR"/ \;
+              zip -q -j "./upload/kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip" "$KMOD_DIR"/*
+              rm -rf "$KMOD_DIR"
+            fi
+            echo "Collected $KMOD_COUNT kmods packages -> kmods-$WRT_CONFIG-$WRT_INFO-$WRT_BRANCH-$WRT_DATE.zip"
+
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
+
+            # 仅保留指定设备的固件产物
+            case "$WRT_CONFIG" in
+              MEDIATEK-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *cmcc_rax3000me-nand*|*cmcc_rax3000me-squashfs-sysupgrade*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              IPQ807X-WIFI-YES)
+                find ./bin/targets/ -type f | while IFS= read -r FILE; do
+                  case "$(basename "$FILE")" in
+                    *redmi_ax6-stock-squashfs*) ;;
+                    *) rm -f "$FILE" ;;
+                  esac
+                done
+                ;;
+              *) echo "::error::Unsupported WRT_CONFIG: $WRT_CONFIG"; exit 1 ;;
+            esac
+
+            if ! find ./bin/targets/ -type f -print -quit | grep -q .; then
+              echo "::error::目标设备过滤后无固件产物，请检查 Config/$WRT_CONFIG.txt 中的设备选择"
+              exit 1
+            fi
 
             for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
               EXT=$(basename $FILE | cut -d '.' -f 2-)
@@ -302,6 +338,7 @@ jobs:
 
             find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
 
+            echo "Upload files: $(cd ./upload && ls -1 | wc -l)"
             make clean -j$(nproc)
           fi
 
@@ -310,11 +347,14 @@ jobs:
           GH_REPO: ${{github.repository}}
           RELEASE_TAG: ${{env.WRT_CONFIG}}-${{env.WRT_INFO}}-${{env.WRT_BRANCH}}-${{env.WRT_DATE}}
           RELEASE_BODY: |
-            这是个平台固件包，内含多个设备！
-            请注意选择你需要的设备固件！
-            不要问，刷就完事了！
+            仅包含以下两款设备的 WIFI-YES 固件，请选择对应设备刷写！
+            - MEDIATEK：cmcc_rax3000me-nand（CMCC RAX3000Me，含 ddr3/ddr4 引导文件）
+            - IPQ807X：redmi_ax6-stock-squashfs（红米 AX6 官方分区方案）
 
-            全系带开源硬件加速，别问了！
+            精简固件：仅保留基础系统、防火墙、Fullcone NAT、硬件加速相关上游默认项、natmapt、Router Tool 与 Vantage 主题；内核模块预置与上游一致（含 kmod-wireguard、USB 网卡/存储、Btrfs、NVMe、TUN 等）。
+            编译产出的全部 kmod 包另打包为 `kmods-*.zip` 随固件同批发布，解压后为 `kmod-*.apk`，可作为离线备份按需重装。
+
+            全系带开源硬件加速。
 
             源码：${{env.WRT_REPO}}
             分支：${{env.WRT_BRANCH}}
@@ -326,8 +366,12 @@ jobs:
             登录地址：${{env.WRT_IP}}
             登录密码：${{env.WRT_PW}}
 
-            WIFI名称：${{env.WRT_SSID}}
+            WIFI名称：${{env.WRT_SSID}}（2.4G/5G 双频合一）
             WIFI密码：${{env.WRT_WORD}}
+
+            WiFi 与漫游优化：country=CN，5G 固定非 DFS 信道 36、带宽 160MHz（HE160，硬件不支持时按能力回落）；2.4G 20MHz；
+            2.4G 14dBm / 5G 20dBm 功率差引导优先 5G、远端回落 2.4G；启用 802.11k(RRM) 与 802.11v(BSS Transition)，
+            不启用 802.11r/MBO/PMF，保证华为手机与 Windows 终端 5G 正常关联并平滑跨频段切换。
 
             内核版本：${{env.WRT_KVER}}
             插件列表：${{env.WRT_LIST}}
@@ -342,7 +386,7 @@ jobs:
 
           releases="repos/$GITHUB_REPOSITORY/releases"
           id=
-          max_attempts=4
+          max_attempts=6
           # 上传可能已完成但响应丢失，最后一轮只核对附件，不再上传。
           for (( attempt=0; attempt<=max_attempts; attempt++ )); do
             if (( attempt )); then sleep "$((1 << attempt))"; fi
@@ -361,8 +405,16 @@ jobs:
             info=$(gh api "$releases/$id" --jq '[.tag_name, .draft] | @tsv') || continue
             IFS=$'\t' read -r tag draft <<< "$info"
             [[ "$tag" == "$RELEASE_TAG" ]] || exit 1
-            assets=$(gh api --paginate "$releases/$id/assets?per_page=100" \
-              --jq '.[] | [.name, .state, .digest] | @tsv') || continue
+            # 显式逐页获取，避免 --paginate 与 --jq 拼接时丢行导致误判缺文件
+            assets=""
+            fetch_ok=true
+            for (( page=1; ; page++ )); do
+              batch=$(gh api "$releases/$id/assets?per_page=100&page=$page" \
+                --jq '.[] | [.name, .state, .digest] | @tsv') || { fetch_ok=false; break; }
+              [[ -n "$batch" ]] || break
+              assets+="$batch"$'\n'
+            done
+            [[ "$fetch_ok" == true ]] || continue
             declare -A remote=()
             while IFS=$'\t' read -r name state digest; do
               [[ -n "$name" ]] && remote["$name"]="$state:$digest"
