@@ -2,16 +2,10 @@
 # Copyright (C) 2026 VIKINGYFY
 
 #CI项目
-name: QCB-ALL
+name: Build
 
-#CI计划
+#CI计划：仅手动编译
 on:
-  #自动编译：当Auto-Clean运行完成后
-  workflow_run:
-    workflows: ["Auto-Clean"]
-    types:
-      - completed
-  #手动编译
   workflow_dispatch:
     inputs:
       PACKAGE:
@@ -35,7 +29,7 @@ jobs:
       fail-fast: false
       #max-parallel: 3
       matrix:
-        CONFIG: [IPQ53XX, IPQ95XX]
+        CONFIG: [MEDIATEK-WIFI-YES, IPQ807X-WIFI-YES]
         SOURCE: [VIKINGYFY/immortalwrt]
         BRANCH: [owrt]
 
@@ -49,9 +43,9 @@ jobs:
       #默认主机名
       WRT_NAME: OWRT
       #默认WIFI名称
-      WRT_SSID: OWRT
+      WRT_SSID: GG_H2
       #默认WIFI密码
-      WRT_WORD: 12345678
+      WRT_WORD: '1111111111'
       #默认地址
       WRT_IP: 192.168.10.1
       #默认密码，仅作提示，修改无用

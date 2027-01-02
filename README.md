@@ -1,65 +1,50 @@
-# 高质量<免费>交流群
+# OpenWRT-CI（gjh1688 定制版）
 
-[IPQ技术讨论群](https://qm.qq.com/q/v7nMhzB4oU)
+基于 [VIKINGYFY/OpenWRT-CI](https://github.com/VIKINGYFY/OpenWRT-CI) 的个人定制云编译项目，编译源码为 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt) `owrt` 分支（`owrt-27.01` 期）。
 
-# 高质量<付费>中转站
+## 支持设备（仅两款）
 
-[Krill-Code](https://www.krill-code.com/register?invite=959NHQCZGT)
+| 平台 | 设备 | 产物 |
+|---|---|---|
+| MediaTek filogic（MT7981） | CMCC RAX3000Me（NAND） | `cmcc_rax3000me-nand-*` 引导文件 + `cmcc_rax3000me-squashfs-sysupgrade.itb` |
+| Qualcomm ipq807x | 红米 AX6（官方分区） | `redmi_ax6-stock-squashfs-factory-*.ubi` + `*-sysupgrade-*.bin` |
 
-# 自用修改版插件
+## 固件预装（精简版）
 
-https://github.com/VIKINGYFY/packages.git
+- 基础系统：LuCI（中文）、防火墙、`package-manager`、`ip-full`、Router Tool
+- 网络加速：Fullcone NAT（`fullconenat-sonic`）、nft flowtable 硬件加速、natmapt + Luci 管理页
+- 主题：Vantage
+- 其余代理、下载、文件共享、DDNS 等插件一律不预装
 
-# OpenWRT-CI
+## 内核模块（kmods）
 
-官方版：
+USB 网卡/存储、Btrfs、ksmbd、NVMe、bonding、TUN、WireGuard 等扩展模块编译为独立 `kmod-*.apk`，统一打包为**单个 `kmods-*.zip`** 随固件发布到 Release，解压后在路由器"系统 → 软件包"页手动安装，不占用固件空间。
 
-https://github.com/immortalwrt/immortalwrt.git
+## WiFi 说明
 
-自用版：
+- 2.4GHz 与 5GHz 使用**同一个 SSID：`GG_H2`**，**WPA2-PSK（AES/CCMP）加密，密码 `1111111111`**
+- 国家码固定 `CN`，5G 固定非 DFS 信道 36（80MHz 以内，按硬件能力协商），2.4G 20MHz：规避默认 `US` 自动选到 DFS/5.8G 信道导致国行华为手机扫不到或连不上 5G
+- 启用 802.11k（RRM 邻频报告）与 802.11v（BSS Transition）漫游引导；**不启用** 802.11r（FT-PSK）、MBO 与 802.11w（PMF），避免华为手机及 Windows 终端的 5G 关联/漫游兼容问题
+- 2.4G 14dBm、5G 20dBm：6dB 功率差配合带宽差引导手机、电脑自动驻留最佳频段，近距优先 5G，远离或遮挡后自动回落 2.4G
 
-https://github.com/VIKINGYFY/immortalwrt.git
+## 登录信息
 
-# U-BOOT
+- 管理地址：`192.168.10.1`
+- 默认登录密码：无（首次登录后请自行设置）
+- WiFi 名称：`GG_H2`，密码：`1111111111`
 
-高通版-沉心：
+## 构建方式
 
-https://github.com/chenxin527/uboot-qsdk12.5-build.git
+**已取消全部自动编译**，仅在 GitHub Actions 的 `Build` 工作流中手动触发（`workflow_dispatch`），可选 `TEST` 参数仅输出配置不编译。
 
-高通版-小猪：
+## 目录简要说明
 
-https://github.com/1980490718/u-boot-2016.git
+- `workflows` —— 自定义 CI 配置（`Build.yml` 唯一入口 + `WRT-CORE.yml` 编译核心）
+- `Scripts` —— 自定义脚本（Packages 精简插件源码、Settings WiFi 优化、Handles 兼容修补）
+- `Config` —— 自定义配置（`GENERAL.txt` 通用精简配置 + 两款设备配置）
 
-联发科-全新版：
+## 上游链接
 
-https://github.com/VIKINGYFY/UBOOT-CI/releases
-
-联发科-官方版：
-
-https://drive.wrt.moe/uboot/mediatek
-
-# 固件简要说明
-
-固件每天早上5点自动编译。
-
-固件信息里的时间为编译开始的时间，方便核对上游源码提交时间。
-
-MEDIATEK系列、QUALCOMMAX系列、ROCKCHIP系列、X86系列。
-
-# 目录简要说明
-
-workflows——自定义CI配置
-
-Scripts——自定义脚本
-
-Config——自定义配置
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=vikingyfy%2Fopenwrt-ci&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=vikingyfy/openwrt-ci&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=vikingyfy/openwrt-ci&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=vikingyfy/openwrt-ci&type=date&legend=top-left" />
- </picture>
-</a>
+- 编译核心：https://github.com/VIKINGYFY/OpenWRT-CI
+- 自用版源码：https://github.com/VIKINGYFY/immortalwrt.git
+- U-BOOT（联发科全新版）：https://github.com/VIKINGYFY/UBOOT-CI/releases
